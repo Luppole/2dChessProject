@@ -1,9 +1,9 @@
-using System.Collections;
-using System.Collections.Generic;
+using Chess.Rules;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 
+/// <summary>The points, the "check" pictures and the message at the end of the game.</summary>
 public class ShowUI : MonoBehaviour
 {
     public TMP_Text whiteScore;
@@ -14,51 +14,29 @@ public class ShowUI : MonoBehaviour
 
     public GameObject checkWhite;
     public GameObject checkBlack;
-    public void Update()
+
+    public void Show(Game game)
     {
-        if(PieceClass.pointsWhite > PieceClass.pointsBlack)
-        {
-            whiteScore.GetComponent<TMP_Text>().text = "+" + (PieceClass.pointsWhite - PieceClass.pointsBlack).ToString();
-            blackScore.GetComponent<TMP_Text>().text = "";
-        }
-        else if(PieceClass.pointsWhite < PieceClass.pointsBlack)
-        {
-            blackScore.GetComponent<TMP_Text>().text = "+" + (PieceClass.pointsBlack - PieceClass.pointsWhite).ToString();
-            whiteScore.GetComponent<TMP_Text>().text = "";
-        }
-        else
-        {
-            blackScore.GetComponent<TMP_Text>().text = "";
-            whiteScore.GetComponent<TMP_Text>().text = "";
-        }
-        
-       
+        int lead = game.Lead();
+        whiteScore.text = lead > 0 ? $"+{lead}" : "";
+        blackScore.text = lead < 0 ? $"+{-lead}" : "";
+
+        bool check = game.Position.InCheck;
+        checkWhite.SetActive(check && game.Position.WhiteToMove);
+        checkBlack.SetActive(check && !game.Position.WhiteToMove);
+
+        winShowBG.gameObject.SetActive(game.IsOver);
+        if (!game.IsOver) return;
+        bool blackWon = game.WhiteWon == false;
+        winShow.text = TwoLines(game.Describe());
+        winShow.color = blackWon ? Color.black : Color.white;
+        winShowBG.color = blackWon ? Color.white : Color.black;
     }
-    public void showWin(char won)
+
+    // "White won by checkmate" becomes a large and a small line.
+    private static string TwoLines(string text)
     {
-        if(won == 'l')
-        {
-            winShowBG.gameObject.SetActive(true);
-            winShow.color = Color.white;
-            winShow.text = "White Won";
-            winShowBG.color = Color.black;
-        }else if(won == 'd')
-        {
-            winShowBG.gameObject.SetActive(true);
-            winShow.color = Color.black;
-            winShow.text = "Black Won";
-            winShowBG.color = Color.white;
-        }
-    }
-    public void showCheck(bool show, char colorChar)
-    {
-        if(colorChar == 'l')
-        {
-            checkWhite.SetActive(show);
-        }
-        else
-        {
-            checkBlack.SetActive(show);
-        }
+        int end = text.StartsWith("Draw") ? 4 : text.IndexOf(" won") + 4;
+        return $"{text.Substring(0, end)}\n<size=50%>{text.Substring(end).TrimStart(',', ' ')}</size>";
     }
 }
