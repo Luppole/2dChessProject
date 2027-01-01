@@ -18,3 +18,9 @@
 *.apk
 *.aab
 *.unitypackage
+
+# The rules can be built and tested without Unity
+!/Tests/*.csproj
+!/Terminal/*.csproj
+bin/
+obj/
