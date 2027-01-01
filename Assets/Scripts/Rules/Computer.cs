@@ -18,7 +18,9 @@ namespace Chess.Rules
     /// </summary>
     public sealed class Computer
     {
-        private const int Mate = 100000;
+        /// <summary>The score of a mate on the board. One in a few moves scores a little less.</summary>
+        internal const int Mate = 100000;
+
         private const int Infinite = 1000000;
 
         private static readonly Dictionary<char, int> Value = new Dictionary<char, int>
@@ -48,18 +50,34 @@ namespace Chess.Rules
             List<Move> moves = position.LegalMoves();
             if (moves.Count == 0) throw new InvalidOperationException("The game is over.");
 
-            this.cancel = cancel;
+            if (moves.Count == 1) return moves[0];
+
             seen = game.EarlierPositions();
-            best.Clear();
-            looked = 0;
-            limit = level == Level.Easy ? 300 : level == Level.Medium ? 1000 : 3000;
+            int time = level == Level.Easy ? 300 : level == Level.Medium ? 1000 : 3000;
             int depth = level == Level.Easy ? 1 : level == Level.Medium ? 3 : 20;
-            watch.Restart();
             Shuffle(moves);
 
             // An easy opponent overlooks something in one of four moves.
             if (level == Level.Easy && random.Next(4) == 0) return moves[0];
 
+            return Look(position, moves, depth, time, cancel).Move;
+        }
+
+        /// <summary>The best move and its score for the side to move, in hundredths of a pawn.</summary>
+        public (Move Move, int Score) Best(Position position, int depth, int milliseconds, CancellationToken cancel = default)
+        {
+            seen = new HashSet<string>();
+            return Look(position, position.LegalMoves(), depth, milliseconds, cancel);
+        }
+
+        private (Move Move, int Score) Look(Position position, List<Move> moves, int depth, int milliseconds, CancellationToken cancel)
+        {
+            this.cancel = cancel;
+            limit = milliseconds;
+            best.Clear();
+            looked = 0;
+            watch.Restart();
+            int score = Evaluate(position);
             var scores = new Dictionary<Move, int>();
             try
             {
@@ -69,9 +87,9 @@ namespace Chess.Rules
                     var round = new Dictionary<Move, int>();
                     foreach (Move move in moves)
                     {
-                        int score = -Search(position.Play(move), i - 1, -Infinite, -alpha, 1, true);
-                        round[move] = score;
-                        alpha = Math.Max(alpha, score);
+                        int found = -Search(position.Play(move), i - 1, -Infinite, -alpha, 1, true);
+                        round[move] = found;
+                        alpha = Math.Max(alpha, found);
                     }
                     scores = round;
                     // The best move first makes the next, deeper round much faster.
@@ -80,14 +98,15 @@ namespace Chess.Rules
                         if (scores[move] > scores[first]) first = move;
                     moves.Remove(first);
                     moves.Insert(0, first);
-                    if (alpha > Mate - 100 || moves.Count == 1) break;
+                    score = alpha;
+                    if (alpha > Mate - 100) break;
                 }
             }
             catch (OutOfTime)
             {
                 // The last complete round counts.
             }
-            return moves[0];
+            return (moves[0], score);
         }
 
         private int Search(Position position, int depth, int alpha, int beta, int ply, bool maySkip)

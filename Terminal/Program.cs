@@ -11,19 +11,25 @@ internal static class Program
     {
         Level? level = Level.Medium;
         Position start = Position.Start;
+        if (args.Length == 2 && args[0] == "open") return Viewer.Open(args[1]);
         foreach (string arg in args)
         {
             if (arg == "two") level = null;
             else if (Enum.TryParse(arg, true, out Level chosen) && !char.IsDigit(arg[0])) level = chosen;
             else if (!TryFen(arg, out start))
             {
-                Console.Error.WriteLine("Usage: chess [two|easy|medium|hard] [\"FEN position\"]");
+                Console.Error.WriteLine("Usage: chess [two|easy|medium|hard] [\"FEN position\"]\n       chess open games.pgn");
                 return 2;
             }
         }
 
         Console.OutputEncoding = Encoding.UTF8;
-        var game = new Game(start);
+        Run(new Game(start), level);
+        return 0;
+    }
+
+    internal static void Run(Game game, Level? level)
+    {
         Draw(game);
         Console.WriteLine("Type a move like e4, Nf3 or e2e4. Other commands: undo, moves, pgn, quit.");
 
@@ -41,7 +47,7 @@ internal static class Program
             {
                 case null:
                 case "quit":
-                    return 0;
+                    return;
                 case "":
                     break;
                 case "undo":
@@ -69,7 +75,6 @@ internal static class Program
             }
         }
         Console.WriteLine(game.Describe());
-        return 0;
     }
 
     private static bool TryFen(string text, out Position position)
@@ -86,7 +91,7 @@ internal static class Program
         }
     }
 
-    private static void Draw(Game game)
+    internal static void Draw(Game game)
     {
         bool color = !Console.IsOutputRedirected || Environment.GetEnvironmentVariable("FORCE_COLOR") != null;
         IReadOnlyList<Move> moves = game.Moves;
