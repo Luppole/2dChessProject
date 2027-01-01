@@ -1,0 +1,6 @@
+{
+    "name": "Chess.Rules",
+    "rootNamespace": "Chess.Rules",
+    "autoReferenced": true,
+    "noEngineReferences": true
+}
