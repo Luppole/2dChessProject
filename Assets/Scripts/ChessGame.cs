@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using Chess.Rules;
@@ -33,6 +34,13 @@ public class ChessGame : MonoBehaviour
     private Task<Move> thinking;
     private CancellationTokenSource stop;
 
+    // Looking back: the whole game, while Game is the part up to the move on the board.
+    private Game whole;
+    private bool saved;
+    private Task<List<Opinion>> reviewing;
+    private CancellationTokenSource stopReview;
+    private volatile float reviewed;
+
     public Game Game { get; private set; }
 
     public Clock Clock { get; private set; }
@@ -41,7 +49,24 @@ public class ChessGame : MonoBehaviour
 
     public int Time { get; private set; }
 
-    public bool CanUndo => Game.Moves.Count > 0 && Game.Result != Result.TimeOut;
+    /// <summary>True while an earlier move or a saved game is on the board. Nobody can move then.</summary>
+    public bool LookingBack => whole != null;
+
+    /// <summary>With a clock you can look back after the game, not to win time during it.</summary>
+    public bool CanLookBack => LookingBack || ((Game.IsOver || Clock.Unlimited) && Game.Moves.Count > 0);
+
+    public IReadOnlyList<string> AllMoves => (whole ?? Game).Notation;
+
+    /// <summary>Names of the players, or what went wrong with a saved game.</summary>
+    public string Title { get; private set; } = "";
+
+    /// <summary>What the computer thinks of every move. Null until it has looked.</summary>
+    public List<Opinion> Opinions { get; private set; }
+
+    /// <summary>How much of the game it has looked at, from 0 to 1. Negative when it isn't looking.</summary>
+    public float ReviewProgress => reviewing == null ? -1 : reviewed;
+
+    public bool CanUndo => !LookingBack && Game.Moves.Count > 0 && Game.Result != Result.TimeOut;
 
     private bool ComputerToMove => Opponent > 0 && !Game.Position.WhiteToMove && !Game.IsOver;
 
@@ -65,11 +90,13 @@ public class ChessGame : MonoBehaviour
     private void OnDestroy()
     {
         StopThinking();
+        StopReview();
     }
 
     public void NewGame()
     {
         StopThinking();
+        Leave();
         Game = new Game();
         Clock = new Clock(Times[Time].Minutes * 60, Times[Time].Bonus);
         Refresh(null);
@@ -84,6 +111,80 @@ public class ChessGame : MonoBehaviour
         Game.Undo();
         if (Opponent > 0 && !Game.Position.WhiteToMove) Game.Undo();
         Refresh(null);
+    }
+
+    /// <summary>Opens a game that was copied as PGN, from here or from a chess website.</summary>
+    public void PastePgn()
+    {
+        List<SavedGame> games = Pgn.Read(GUIUtility.systemCopyBuffer ?? "");
+        if (games.Count == 0)
+        {
+            Title = "Copy a game (PGN) first";
+            return;
+        }
+        StopThinking();
+        Leave();
+        Game opened = games[0].Open();
+        whole = opened;
+        saved = true;
+        Title = games[0].Problem == "" ? games[0].Title : games[0].Problem;
+        Show(0);
+    }
+
+    /// <summary>Puts the board at the position after this many moves.</summary>
+    public void LookAt(int count)
+    {
+        if (!CanLookBack || waiting != null) return;
+        count = Mathf.Clamp(count, 0, AllMoves.Count);
+        if (count == Game.Moves.Count) return;
+        StopThinking();
+        if (whole == null) whole = Game;
+        Show(count);
+    }
+
+    /// <summary>Goes on from the position on the board, as a new game.</summary>
+    public void PlayFromHere()
+    {
+        if (!LookingBack) return;
+        Game from = whole.At(Game.Moves.Count);
+        Leave();
+        Game = from;
+        Clock = new Clock(Times[Time].Minutes * 60, Times[Time].Bonus);
+        Refresh(null);
+    }
+
+    public void FindMistakes()
+    {
+        if (!LookingBack || reviewing != null || Opinions != null) return;
+        Game copy = whole.Copy();
+        reviewed = 0;
+        stopReview = new CancellationTokenSource();
+        CancellationToken token = stopReview.Token;
+        reviewing = Task.Run(() => Review.Of(copy, part => reviewed = (float)part, token), token);
+    }
+
+    private void Show(int count)
+    {
+        Game = count == whole.Moves.Count ? whole : whole.At(count, drawsEnd: false);
+        // Back at the last move of a game that is still going on here, it simply goes on.
+        if (Game == whole && !saved && !whole.IsOver) Leave();
+        Refresh(null);
+    }
+
+    private void Leave()
+    {
+        StopReview();
+        whole = null;
+        saved = false;
+        Opinions = null;
+        Title = "";
+    }
+
+    private void StopReview()
+    {
+        stopReview?.Cancel();
+        stopReview = null;
+        reviewing = null;
     }
 
     public void NextOpponent()
@@ -104,7 +205,7 @@ public class ChessGame : MonoBehaviour
     public void CopyPgn()
     {
         string black = Opponent == 0 ? "Black" : Opponents[Opponent];
-        GUIUtility.systemCopyBuffer = Game.ToPgn("White", black, DateTime.Today);
+        GUIUtility.systemCopyBuffer = (whole ?? Game).ToPgn("White", black, DateTime.Today);
     }
 
     public void OpenMenu()
@@ -119,7 +220,13 @@ public class ChessGame : MonoBehaviour
             OpenMenu();
             return;
         }
-        if (Game.IsOver) return;
+        ReadArrows();
+        if (reviewing != null && reviewing.IsCompleted)
+        {
+            Opinions = reviewing.GetAwaiter().GetResult();
+            reviewing = null;
+        }
+        if (LookingBack || Game.IsOver) return;
 
         // The clock starts with the first move.
         if (Game.Moves.Count > 0 && Clock.Run(Game.Position.WhiteToMove, UnityEngine.Time.deltaTime))
@@ -133,6 +240,14 @@ public class ChessGame : MonoBehaviour
 
         if (ComputerToMove) Think();
         else if (waiting == null) ReadMouse();
+    }
+
+    private void ReadArrows()
+    {
+        if (Input.GetKeyDown(KeyCode.LeftArrow)) LookAt(Game.Moves.Count - 1);
+        else if (Input.GetKeyDown(KeyCode.RightArrow)) LookAt(Game.Moves.Count + 1);
+        else if (Input.GetKeyDown(KeyCode.Home)) LookAt(0);
+        else if (Input.GetKeyDown(KeyCode.End)) LookAt(AllMoves.Count);
     }
 
     private void Think()
