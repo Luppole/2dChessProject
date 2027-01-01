@@ -13,7 +13,10 @@ namespace Chess.Rules
         FiftyMoves,
         NotEnoughPieces,
         TimeOut,
-        Resigned
+        Resigned,
+
+        /// <summary>The file of a saved game says who won, but not why.</summary>
+        Decided
     }
 
     /// <summary>One game from the first move to the result.</summary>
@@ -23,8 +26,15 @@ namespace Chess.Rules
         private readonly List<Move> moves = new List<Move>();
         private readonly List<string> notation = new List<string>();
 
-        public Game(Position start = null)
+        private readonly bool drawsEnd;
+
+        /// <summary>
+        /// With drawsEnd false the game goes on after a repetition or 50 quiet moves. Players have to
+        /// claim those draws, so saved games sometimes do.
+        /// </summary>
+        public Game(Position start = null, bool drawsEnd = true)
         {
+            this.drawsEnd = drawsEnd;
             positions.Add(start ?? Position.Start);
             Judge();
         }
@@ -32,12 +42,29 @@ namespace Chess.Rules
         /// <summary>A copy that the computer can read while this game goes on.</summary>
         public Game Copy()
         {
-            var copy = new Game(positions[0]);
-            copy.positions.AddRange(positions.GetRange(1, moves.Count));
-            copy.moves.AddRange(moves);
-            copy.notation.AddRange(notation);
+            Game copy = Until(moves.Count, drawsEnd);
             copy.Result = Result;
             copy.WhiteWon = WhiteWon;
+            return copy;
+        }
+
+        /// <summary>The game as it was after this many moves. It can be played on from there.</summary>
+        public Game At(int count, bool drawsEnd = true)
+        {
+            if (count < 0 || count > moves.Count) throw new ArgumentOutOfRangeException(nameof(count));
+            return Until(count, drawsEnd);
+        }
+
+        /// <summary>The position after this many moves.</summary>
+        public Position PositionAt(int count) => positions[count];
+
+        private Game Until(int count, bool drawsEnd)
+        {
+            var copy = new Game(positions[0], drawsEnd);
+            copy.positions.AddRange(positions.GetRange(1, count));
+            copy.moves.AddRange(moves.GetRange(0, count));
+            copy.notation.AddRange(notation.GetRange(0, count));
+            copy.Judge();
             return copy;
         }
 
@@ -100,6 +127,14 @@ namespace Chess.Rules
             WhiteWon = !white;
         }
 
+        /// <summary>Ends the game with a result from outside. Null is a draw.</summary>
+        public void Decide(bool? whiteWon)
+        {
+            if (IsOver) return;
+            Result = Result.Decided;
+            WhiteWon = whiteWon;
+        }
+
         /// <summary>Pieces that one side has lost, from pawn to queen. A promoted pawn is not a lost one.</summary>
         public List<char> Captured(bool white)
         {
@@ -152,6 +187,7 @@ namespace Chess.Rules
                 case Result.NotEnoughPieces: return winner + ", not enough pieces";
                 case Result.TimeOut: return winner + " on time";
                 case Result.Resigned: return winner + ", the other side resigned";
+                case Result.Decided: return winner;
                 default: return Position.WhiteToMove ? "White to move" : "Black to move";
             }
         }
@@ -203,6 +239,10 @@ namespace Chess.Rules
             {
                 Result = Position.InCheck ? Result.Checkmate : Result.Stalemate;
                 if (Position.InCheck) WhiteWon = !Position.WhiteToMove;
+            }
+            else if (!drawsEnd)
+            {
+                return;
             }
             else if (!CanWin(true) && !CanWin(false))
             {
