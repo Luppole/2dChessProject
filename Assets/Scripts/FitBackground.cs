@@ -1,39 +1,21 @@
-using System.Collections;
-using System.Collections.Generic;
 using UnityEngine;
-using static Unity.IO.LowLevel.Unsafe.AsyncReadManagerMetrics;
-using UnityEngine.UIElements;
-using static TMPro.SpriteAssetUtilities.TexturePacker_JsonArray;
-using static UnityEngine.UI.GridLayoutGroup;
-using UnityEditor;
-using Unity.VisualScripting;
 
+/// <summary>Stretches the background picture over the whole screen.</summary>
 public class FitBackground : MonoBehaviour
 {
     public bool isAspectRatio;
+
     private void Start()
     {
-        var topRightCorner = Camera.main.ScreenToWorldPoint(new Vector3(Screen.width, Screen.height, Camera.main.transform.position.z)); 
-        var worldSpaceWidth = topRightCorner.x * 2;
-        var worldSpaceHeight = topRightCorner.y * 2;
+        float height = Camera.main.orthographicSize * 2;
+        float width = height * Camera.main.aspect;
+        Vector3 size = GetComponent<SpriteRenderer>().sprite.bounds.size;
 
-        var spriteSize = GetComponent<SpriteRenderer>().bounds.size;
+        float x = width / size.x;
+        float y = height / size.y;
+        if (isAspectRatio) x = y = Mathf.Max(x, y);
 
-        var scaleFactorX = worldSpaceWidth / spriteSize.x;
-        var scalefactorY = worldSpaceHeight / spriteSize.y;
-        if(isAspectRatio)
-        {
-            if (scaleFactorX > scalefactorY)
-                scalefactorY = scaleFactorX;
-            else
-                scaleFactorX = scalefactorY;
-            
-        }
-
-        transform.localScale = new Vector3((float)scaleFactorX ,(float) -scalefactorY, 1);
-        //transform.position = new Vector3(topRightCorner.x / 2, topRightCorner.x / 2, 1);
-
+        // The picture is upside down in the file.
+        transform.localScale = new Vector3(x, -y, 1);
     }
-
-
 }
